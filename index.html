@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Picklist Assignment Panel – Enhanced v2.3 (SO Consolidation)</title>
+    <title>Picklist Assignment Panel – Enhanced v2.4 (SO Consolidation)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
     <style>
@@ -250,7 +250,7 @@
     <div id="modal_overlay" class="fixed inset-0 modal-overlay hidden flex items-center justify-center z-50">
         <div class="bg-white rounded shadow-xl w-full max-w-md overflow-hidden flex flex-col border border-[var(--dhq-border)]">
             <div class="p-4 border-b border-[var(--dhq-border)] flex justify-between items-center bg-gray-50">
-                <h4 class="font-extrabold text-lg text-gray-800">Add or Edit Picker</h4>
+                <h4 class="font-extrabold text-lg text-gray-800">Assign Picker</h4>
                 <button onclick="closeModal()" class="text-gray-500 hover:text-red-500 text-xl font-bold transition-colors"><i class="fas fa-times"></i></button>
             </div>
             <div class="p-6 flex flex-col gap-4">
@@ -500,15 +500,12 @@
         pageItems.forEach(row => {
             const isAssigned = row.assignedTo && row.assignedTo.userName;
             const isReady = row.status === 'READY';
-            const isAssignedStatus = row.status === 'ASSIGNED';
             let actionHtml = '';
-            if (isReady) {
-                // Any READY picklist — assigned or not — can be edited.
-                const label = isAssigned ? 'Edit' : 'Add';
-                actionHtml = `<button class="btn-primary rounded px-3 py-1 text-xs" onclick="openModal('${row.pickListID}');event.stopPropagation()">${label}</button>`;
-            } else if (isAssignedStatus) {
-                // ASSIGNED but not yet picking — still allow reassignment
-                actionHtml = `<button class="btn-primary rounded px-3 py-1 text-xs" onclick="openModal('${row.pickListID}');event.stopPropagation()">Edit</button>`;
+            if (isReady && !isAssigned) {
+                // Only unassigned READY picklists can be assigned. No edit flow.
+                actionHtml = `<button class="btn-primary rounded px-3 py-1 text-xs" onclick="openModal('${row.pickListID}');event.stopPropagation()">Assign</button>`;
+            } else if (isAssigned) {
+                actionHtml = `<span class="text-gray-400 text-xs italic">Assigned</span>`;
             } else {
                 actionHtml = `<span class="text-gray-400 text-xs italic">Not assignable</span>`;
             }
@@ -644,9 +641,7 @@
     // ── MODAL ───────────────────────────────────────────────────────────────
     function openModal(pickListID) {
         State.ctrl_modal_picklist_id = pickListID;
-        const target = State.get_temp_picklist.find(p => p.pickListID == pickListID);
-        const currentId = target ? getAssigneeId(target) : null;
-        document.getElementById('ctrl_modal_picker').value = currentId ? String(currentId) : "";
+        document.getElementById('ctrl_modal_picker').value = "";
         document.getElementById('modal_overlay').classList.remove('hidden');
         document.getElementById('modal_overlay').classList.add('flex');
     }
@@ -656,17 +651,13 @@
         if (!State.ctrl_modal_picker) { showToast("Alert", "Kindly select an Assignee.", "error"); return; }
         const picker = State.get_pickers.find(p => String(p.userId) === String(State.ctrl_modal_picker));
         const target = State.get_temp_picklist.find(p => p.pickListID == State.ctrl_modal_picklist_id);
-        if (target && target.status !== 'READY' && target.status !== 'ASSIGNED') {
-            showToast("Error", "Only READY or ASSIGNED picklists can be assigned/edited.", "error");
+        // Defensive: only assign when picklist is READY and unassigned (matches the button gating)
+        if (!target || target.status !== 'READY' || (target.assignedTo && target.assignedTo.userName)) {
+            showToast("Error", "Only unassigned READY picklists can be assigned.", "error");
             return;
         }
-        // Skip the limit check when reassigning to the same picker
-        const currentAssigneeId = target ? getAssigneeId(target) : null;
-        if (String(currentAssigneeId) !== String(State.ctrl_modal_picker)) {
-            const active = State.get_temp_picklist.filter(p => String(getAssigneeId(p)) === String(State.ctrl_modal_picker) && (p.status==='ASSIGNED'||p.status==='PICKING')).length;
-            if (active >= 3) { showToast("Error", "Picker has reached maximum active picklist limit.", "error"); return; }
-        }
-        const wasAssigned = target && target.assignedTo && target.assignedTo.userName;
+        const active = State.get_temp_picklist.filter(p => String(getAssigneeId(p)) === String(State.ctrl_modal_picker) && (p.status==='ASSIGNED'||p.status==='PICKING')).length;
+        if (active >= 3) { showToast("Error", "Picker has reached maximum active picklist limit.", "error"); return; }
         [State.get_temp_picklist, State.get_picklists].forEach(list => {
             const i = list.findIndex(p => p.pickListID == State.ctrl_modal_picklist_id);
             if (i > -1 && picker) { list[i].assignedTo = picker; list[i].status = "ASSIGNED"; list[i].assignedOn = Date.now()/1000; }
@@ -674,7 +665,7 @@
         // Keep two-tier FIFO order intact
         State.get_picklists = sortTwoTierFIFO(State.get_picklists);
         State.get_temp_picklist = sortTwoTierFIFO(State.get_temp_picklist);
-        showToast("Success", wasAssigned ? "Picklist reassigned successfully" : "Picklist assigned successfully", "success");
+        showToast("Success", "Picklist assigned successfully", "success");
         closeModal(); renderTable(); updateFooterVisibility();
     }
 
